@@ -112,8 +112,8 @@ export async function serve(options: {
       stopped = true;
       clearTimeout(timer);
       clearInterval(heartbeat);
-      for (const client of clients) client.end();
       server.close();
+      server.closeAllConnections();
     }
   };
 }
