@@ -138,32 +138,35 @@ export async function connectGit(repo: string) {
       }
       if (!pathsByObject.size) return;
 
-      const objects = [...pathsByObject.keys()];
-      const info = await run(['cat-file', '--batch-check'], undefined, objects.join('\n') + '\n');
-      const sizes = new Map<string, number>();
-      for (const line of info.toString('utf8').split('\n')) {
-        const [oid, type, rawSize] = line.split(' ');
-        const size = Number(rawSize);
-        if (type === 'blob' && Number.isSafeInteger(size) && size >= 0) sizes.set(oid, size);
-      }
-      const readable: string[] = [];
-      for (const [oid, paths] of pathsByObject) {
-        const size = sizes.get(oid);
-        if (size !== undefined && size <= MAX_SVG_BYTES) {
-          readable.push(oid);
-        } else {
-          const source: Source = size === undefined ? unreadable :
-            { status: 'invalid', detail: 'SVG trop volumineux (256 Kio maximum).' };
-          for (const path of paths) yield [path, source];
-        }
-      }
-      for (const group of batches(readable, BLOB_BATCH_BYTES, oid => sizes.get(oid)! + oid.length + 20)) {
-        const output = await run(['cat-file', '--batch'], BLOB_BATCH_BYTES, group.join('\n') + '\n')
+      // Loose objects require separate filesystem reads even when their blobs are small.
+      for (const objects of batches(pathsByObject.keys(), 512, () => 1)) {
+        const info = await run(['cat-file', '--batch-check'], undefined, objects.join('\n') + '\n')
           .catch(() => undefined);
-        const blobs = output ? blobContents(output, group, sizes) : undefined;
-        for (const oid of group) {
-          const bytes = blobs?.get(oid);
-          for (const path of pathsByObject.get(oid)!) yield [path, bytes ? { bytes } : unreadable];
+        const sizes = new Map<string, number>();
+        for (const line of info?.toString('utf8').split('\n') ?? []) {
+          const [oid, type, rawSize] = line.split(' ');
+          const size = Number(rawSize);
+          if (type === 'blob' && Number.isSafeInteger(size) && size >= 0) sizes.set(oid, size);
+        }
+        const readable: string[] = [];
+        for (const oid of objects) {
+          const size = sizes.get(oid);
+          if (size !== undefined && size <= MAX_SVG_BYTES) {
+            readable.push(oid);
+          } else {
+            const source: Source = size === undefined ? unreadable :
+              { status: 'invalid', detail: 'SVG trop volumineux (256 Kio maximum).' };
+            for (const path of pathsByObject.get(oid)!) yield [path, source];
+          }
+        }
+        for (const group of batches(readable, BLOB_BATCH_BYTES, oid => sizes.get(oid)! + oid.length + 20)) {
+          const output = await run(['cat-file', '--batch'], BLOB_BATCH_BYTES, group.join('\n') + '\n')
+            .catch(() => undefined);
+          const blobs = output ? blobContents(output, group, sizes) : undefined;
+          for (const oid of group) {
+            const bytes = blobs?.get(oid);
+            for (const path of pathsByObject.get(oid)!) yield [path, bytes ? { bytes } : unreadable];
+          }
         }
       }
     }

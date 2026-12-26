@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { connectGit } from '../server/git.js';
@@ -67,3 +67,44 @@ it('observe des worktrees réels, isole les deux scènes et suit la ref locale',
     await rm(demo.root, { recursive: true, force: true });
   }
 }, 25_000);
+
+it('lit 5 000 SVG distincts dans les deux scènes et isole une édition locale', async () => {
+  const demo = createDemo();
+  try {
+    const manifest = parseManifest({
+      name: 'Grand challenge',
+      viewBox: '0 0 400 320',
+      integrationRef: 'refs/heads/integration/house-puzzle',
+      pieces: Array.from({ length: 5_000 }, (_, index) => ({
+        id: `piece-${index}`, name: `Pièce ${index}`, layer: index,
+        path: `load/layer-${index}.svg`, branch: 'feature/scale'
+      }))
+    });
+    const svg = (index: number) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 320"><title>${index}</title><rect width="10" height="10"/></svg>`;
+    await mkdir(join(demo.repo, 'load'));
+    for (let offset = 0; offset < manifest.pieces.length; offset += 64) {
+      await Promise.all(manifest.pieces.slice(offset, offset + 64).map(piece =>
+        writeFile(join(demo.repo, piece.path), svg(piece.layer))
+      ));
+    }
+    fixtureGit(demo, demo.repo, 'add', '--', 'load');
+    fixtureGit(demo, demo.repo, 'commit', '-m', 'Create isolated load fixture');
+    const worktree = join(demo.root, 'scale');
+    fixtureGit(demo, demo.repo, 'worktree', 'add', '-b', 'feature/scale', worktree);
+
+    const monitor = createMonitor(await connectGit(worktree), manifest);
+    await monitor.scan();
+    expect(monitor.snapshot.live.filter(piece => piece.status === 'available')).toHaveLength(5_000);
+    expect(monitor.snapshot.integrated.filter(piece => piece.status === 'integrated')).toHaveLength(5_000);
+    expect(new Set(monitor.snapshot.integrated.map(piece => piece.image)).size).toBe(5_000);
+
+    const piece = manifest.pieces.at(-1)!;
+    await writeFile(join(worktree, piece.path), svg(5_001));
+    const update = await monitor.scan();
+    expect(update?.live.map(piece => piece.id)).toEqual([piece.id]);
+    expect(update?.integrated).toEqual([]);
+  } finally {
+    await rm(demo.root, { recursive: true, force: true });
+  }
+}, 90_000);
