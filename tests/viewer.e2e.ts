@@ -120,3 +120,35 @@ test('adapte les panneaux à un écran étroit et sert les SVG avec une politiqu
   expect((await request.get(url + '/package.json')).status()).toBe(404);
   expect((await request.get(url, { headers: { Host: 'example.invalid' } })).status()).toBe(403);
 });
+
+test('charge 5 000 pièces et reçoit une mise à jour volumineuse sur la même connexion', async ({ page }) => {
+  const manifest = JSON.parse(await readFile(fixture.manifest, 'utf8'));
+  const manifestPath = join(fixture.root, 'large-challenge.json');
+  manifest.pieces = Array.from({ length: 5_000 }, (_, index) => ({
+    id: `piece-${index}`, name: `Pièce ${index}`, layer: index, branch: 'feature/roof',
+    path: index < 2_500 ? `src/pieces/expected-layer-${index}.svg` : 'src/pieces/roof.svg'
+  }));
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  fixture.manifest = manifestPath;
+  const url = await launch();
+  let eventConnections = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/events') eventConnections++;
+  });
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const live = page.getByRole('region', { name: 'Live Workspace' });
+  const integrated = page.getByRole('region', { name: 'Integrated Result' });
+  await expect(live.getByLabel('2500 pièces disponibles sur 5000')).toBeVisible({ timeout: 15_000 });
+  await expect(integrated.getByLabel('2500 pièces intégrées sur 5000')).toBeVisible();
+  const selector = '.layer[data-piece="piece-4999"] img';
+  const liveImage = live.locator(selector);
+  const integratedImage = integrated.locator(selector);
+  const previous = await liveImage.getAttribute('src');
+  const baseline = await integratedImage.getAttribute('src');
+  const file = join(fixture.worktrees.roof, 'src', 'pieces', 'roof.svg');
+  const roof = await readFile(file, 'utf8');
+  await writeFile(file, roof.replace('#285752', '#111aaa'));
+  await expect(liveImage).not.toHaveAttribute('src', previous!, { timeout: 15_000 });
+  await expect(integratedImage).toHaveAttribute('src', baseline!);
+  expect(eventConnections).toBe(1);
+});

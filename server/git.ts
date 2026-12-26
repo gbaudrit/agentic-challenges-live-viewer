@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import type { Piece } from '../shared/model.js';
+import { batches, mapInBatches } from './batches.js';
 import { MAX_SVG_BYTES } from './svg.js';
 
 export type Worktree = {
@@ -16,6 +17,8 @@ export type Source =
   | { status: 'missing' | 'invalid' | 'unavailable'; detail: string };
 
 const objectId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+const BLOB_BATCH_BYTES = 4 * 1024 * 1024;
+const unreadable = { status: 'unavailable', detail: 'Objet Git temporairement illisible.' } as const;
 const gitEnv = Object.fromEntries(Object.entries(process.env)
   .filter(([name]) => !name.toUpperCase().startsWith('GIT_')));
 Object.assign(gitEnv, {
@@ -28,12 +31,29 @@ Object.assign(gitEnv, {
   LC_ALL: 'C'
 });
 
-function git(args: string[], maxBuffer = 1024 * 1024): Promise<Buffer> {
+function git(args: string[], maxBuffer = 1024 * 1024, input = ''): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    execFile('git', ['--no-replace-objects', '--literal-pathspecs', ...args], {
+    const child = execFile('git', ['--no-replace-objects', '--literal-pathspecs', ...args], {
       env: gitEnv, timeout: 5000, windowsHide: true, encoding: 'buffer', maxBuffer
     }, (error, stdout) => error ? reject(error) : resolve(stdout));
+    child.stdin!.on('error', () => { /* The process exit reports failed requests. */ });
+    child.stdin!.end(input);
   });
+}
+
+function blobContents(output: Buffer, objects: string[], sizes: Map<string, number>): Map<string, Buffer> {
+  const blobs = new Map<string, Buffer>();
+  let offset = 0;
+  for (const oid of objects) {
+    const size = sizes.get(oid)!;
+    const header = Buffer.from(`${oid} blob ${size}\n`);
+    const start = offset + header.length;
+    const end = start + size;
+    if (!output.subarray(offset, start).equals(header) || output[end] !== 10) break;
+    blobs.set(oid, output.subarray(start, end));
+    offset = end + 1;
+  }
+  return blobs;
 }
 
 export function parseWorktrees(output: string): Worktree[] {
@@ -68,12 +88,12 @@ export async function connectGit(repo: string) {
   } catch {
     throw new Error('Le dépôt sélectionné est inaccessible ou Git est indisponible.');
   }
-  const run = (args: string[], limit?: number) => git([`--git-dir=${gitDir}`, ...args], limit);
+  const run = (args: string[], limit?: number, input?: string) => git([`--git-dir=${gitDir}`, ...args], limit, input);
 
   return {
     async worktrees(): Promise<Worktree[]> {
-      const output = await run(['worktree', 'list', '--porcelain', '-z']);
-      return Promise.all(parseWorktrees(output.toString('utf8')).map(async tree => {
+      const output = await run(['worktree', 'list', '--porcelain', '-z'], 16 * 1024 * 1024);
+      return mapInBatches(parseWorktrees(output.toString('utf8')), async tree => {
         if (tree.state === 'unavailable') return tree;
         try {
           if ((await lstat(tree.path)).isDirectory()) return { ...tree, path: await realpath(tree.path) };
@@ -81,7 +101,7 @@ export async function connectGit(repo: string) {
           // A worktree may have been removed since Git listed it.
         }
         return { ...tree, state: 'unavailable' };
-      }));
+      });
     },
     async integrationRevision(ref: string): Promise<string> {
       const oid = (await run(['show-ref', '--verify', '--hash', ref])).toString().trim();
@@ -90,37 +110,62 @@ export async function connectGit(repo: string) {
       if (!objectId.test(revision)) throw new Error('La référence Git ne désigne pas un commit.');
       return revision;
     },
-    async integratedPieces(revision: string, pieces: Piece[]): Promise<Map<string, Source>> {
+    async *integratedPieces(revision: string, pieces: Piece[]): AsyncGenerator<[string, Source]> {
       const paths = [...new Set(pieces.map(piece => piece.path))];
-      const tree = (await run(['ls-tree', '-z', revision, '--', ...paths])).toString('utf8');
       const entries = new Map<string, { mode: string; oid: string }>();
-      for (const entry of tree.split('\0')) {
-        const tab = entry.indexOf('\t');
-        if (tab === -1) continue;
-        const [mode, , oid] = entry.slice(0, tab).split(' ');
-        entries.set(entry.slice(tab + 1), { mode, oid });
-      }
-      const sources = new Map<string, Source>();
-      await Promise.all(paths.map(async path => {
-        const item = entries.get(path);
-        let source: Source;
-        if (!item) {
-          source = { status: 'missing', detail: 'Pièce absente de ce commit.' };
-        } else if (!['100644', '100755'].includes(item.mode) || !objectId.test(item.oid)) {
-          source = { status: 'invalid', detail: 'La pièce intégrée doit être un fichier SVG ordinaire.' };
-        } else {
-          try {
-            const size = Number((await run(['cat-file', '-s', item.oid], 128)).toString().trim());
-            source = size <= MAX_SVG_BYTES && Number.isSafeInteger(size) && size >= 0
-              ? { bytes: await run(['cat-file', 'blob', item.oid], MAX_SVG_BYTES + 1) }
-              : { status: 'invalid', detail: 'SVG trop volumineux (256 Kio maximum).' };
-          } catch {
-            source = { status: 'unavailable', detail: 'Objet Git temporairement illisible.' };
-          }
+      // Leave room for the Git executable and directory in Windows command lines.
+      for (const group of batches(paths, 12_000, path => path.length + 3)) {
+        const tree = (await run(['ls-tree', '-z', revision, '--', ...group])).toString('utf8');
+        for (const entry of tree.split('\0')) {
+          const tab = entry.indexOf('\t');
+          if (tab === -1) continue;
+          const [mode, , oid] = entry.slice(0, tab).split(' ');
+          entries.set(entry.slice(tab + 1), { mode, oid });
         }
-        sources.set(path, source);
-      }));
-      return sources;
+      }
+      const pathsByObject = new Map<string, string[]>();
+      for (const path of paths) {
+        const item = entries.get(path);
+        if (!item) {
+          yield [path, { status: 'missing', detail: 'Pièce absente de ce commit.' }];
+        } else if (!['100644', '100755'].includes(item.mode) || !objectId.test(item.oid)) {
+          yield [path, { status: 'invalid', detail: 'La pièce intégrée doit être un fichier SVG ordinaire.' }];
+        } else {
+          const matching = pathsByObject.get(item.oid);
+          if (matching) matching.push(path);
+          else pathsByObject.set(item.oid, [path]);
+        }
+      }
+      if (!pathsByObject.size) return;
+
+      const objects = [...pathsByObject.keys()];
+      const info = await run(['cat-file', '--batch-check'], undefined, objects.join('\n') + '\n');
+      const sizes = new Map<string, number>();
+      for (const line of info.toString('utf8').split('\n')) {
+        const [oid, type, rawSize] = line.split(' ');
+        const size = Number(rawSize);
+        if (type === 'blob' && Number.isSafeInteger(size) && size >= 0) sizes.set(oid, size);
+      }
+      const readable: string[] = [];
+      for (const [oid, paths] of pathsByObject) {
+        const size = sizes.get(oid);
+        if (size !== undefined && size <= MAX_SVG_BYTES) {
+          readable.push(oid);
+        } else {
+          const source: Source = size === undefined ? unreadable :
+            { status: 'invalid', detail: 'SVG trop volumineux (256 Kio maximum).' };
+          for (const path of paths) yield [path, source];
+        }
+      }
+      for (const group of batches(readable, BLOB_BATCH_BYTES, oid => sizes.get(oid)! + oid.length + 20)) {
+        const output = await run(['cat-file', '--batch'], BLOB_BATCH_BYTES, group.join('\n') + '\n')
+          .catch(() => undefined);
+        const blobs = output ? blobContents(output, group, sizes) : undefined;
+        for (const oid of group) {
+          const bytes = blobs?.get(oid);
+          for (const path of pathsByObject.get(oid)!) yield [path, bytes ? { bytes } : unreadable];
+        }
+      }
     }
   };
 }

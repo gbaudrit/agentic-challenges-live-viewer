@@ -33,7 +33,7 @@ Un autre port peut être choisi avec `--port 4180`. Sous PowerShell, utiliser `n
 npm start -- --repo "/chemin/du/depot" --manifest "/chemin/du/challenge.json"
 ```
 
-`--repo` accepte le checkout principal ou un worktree associé. Le manifeste est un fichier externe au projet observé. Git découvre les worktrees enregistrés, quel que soit leur emplacement. Le Viewer contrôle environ une fois par seconde les fichiers, les worktrees et la référence locale. Le navigateur reçoit les changements via SSE et reprend un état complet après une reconnexion.
+`--repo` accepte le checkout principal ou un worktree associé. Le manifeste est un fichier externe au projet observé. Git découvre les worktrees enregistrés, quel que soit leur emplacement. Le Viewer relance le contrôle des fichiers, des worktrees et de la référence locale une seconde après chaque passage. La durée du contrôle et du rendu dépend du nombre et de la taille des SVG. Le navigateur reçoit les changements via SSE et reprend un état complet après une reconnexion.
 
 ### Manifeste
 
@@ -51,7 +51,7 @@ npm start -- --repo "/chemin/du/depot" --manifest "/chemin/du/challenge.json"
 
 - `viewBox` donne l’origine, la largeur et la hauteur du référentiel commun. Chaque SVG doit déclarer ces quatre coordonnées.
 - `integrationRef` est une référence Git locale complète (`refs/heads/…`, `refs/remotes/…` ou `refs/tags/…`) qui désigne un commit. La synchronisation des références distantes se fait avec le workflow Git habituel, en dehors du Viewer.
-- `pieces` contient de 1 à 24 identifiants uniques. `branch` contient le nom exact de la branche locale propriétaire, tel que `feature/walls`. `path` est relatif à la racine du worktree, avec des séparateurs `/`. Les niveaux `layer` croissent de l’arrière vers l’avant. À niveau égal, l’ordre du manifeste s’applique.
+- `pieces` contient de 1 à 5 000 pièces avec des identifiants uniques. `branch` contient le nom exact de la branche locale propriétaire, tel que `feature/walls`. `path` est relatif à la racine du worktree, avec des séparateurs `/`. Les niveaux `layer` croissent de l’arrière vers l’avant. À niveau égal, l’ordre du manifeste s’applique.
 - Les pièces sont des SVG autonomes UTF-8 d’au plus 256 Kio. Les formes usuelles, groupes, texte, transformations, dégradés, découpes et masques locaux sont pris en charge. Utiliser des attributs de présentation comme `fill` et `stroke`. Les scripts, feuilles de style, liens, images embarquées, références externes et chemins passant par des liens symboliques sont refusés.
 
 ### Suivre un worktree Claude Code

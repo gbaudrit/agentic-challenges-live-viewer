@@ -88,9 +88,11 @@ export async function serve(options: {
   port = (server.address() as AddressInfo).port;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout>;
-  function broadcast(message: string) {
+  function broadcast(message: string, heartbeat = false) {
     for (const client of clients) {
-      if (!client.write(message)) client.destroy();
+      // A large event can exceed the high-water mark even on a healthy connection.
+      if (!client.writableNeedDrain) client.write(message);
+      else if (!heartbeat) client.destroy();
     }
   }
   async function poll() {
@@ -105,7 +107,7 @@ export async function serve(options: {
     }
   }
   timer = setTimeout(poll, 1000);
-  const heartbeat = setInterval(() => broadcast(': heartbeat\n\n'), 15_000);
+  const heartbeat = setInterval(() => broadcast(': heartbeat\n\n', true), 15_000);
   return {
     url: `http://127.0.0.1:${port}`,
     close() {

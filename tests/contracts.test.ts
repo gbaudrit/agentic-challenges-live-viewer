@@ -28,6 +28,12 @@ describe('conventions du challenge', () => {
     ]) expect(() => parseManifest({ ...manifest, ...change })).toThrow();
   });
 
+  it('accepte 5 000 pièces et refuse un manifeste qui dépasse cette limite', () => {
+    const pieces = Array.from({ length: 5_000 }, (_, index) => ({ ...wall, id: `wall-${index}` }));
+    expect(parseManifest({ ...manifest, pieces }).pieces).toHaveLength(5_000);
+    expect(() => parseManifest({ ...manifest, pieces: [...pieces, wall] })).toThrow(/5 000 pièces/);
+  });
+
   it('refuse les chemins ambigus sur Windows et les sorties de périmètre', () => {
     expect(piecePath('src/pieces/a b.svg')).toEqual(['src', 'pieces', 'a b.svg']);
     for (const path of [

@@ -1,6 +1,7 @@
 import type { Manifest, Piece, ViewBox } from '../shared/model.js';
 
 const number = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const MAX_PIECES = 5_000;
 
 export function parseViewBox(value: string): ViewBox {
   const coordinates = value.trim().split(/(?:\s*,\s*|\s+)/);
@@ -50,8 +51,8 @@ export function parseManifest(input: unknown): Manifest {
   if (!/^refs\/(heads|remotes|tags)\//.test(integrationRef) || !isRef(integrationRef)) {
     throw new Error('integrationRef doit être une référence Git complète (refs/heads/, refs/remotes/ ou refs/tags/).');
   }
-  if (!Array.isArray(value.pieces) || value.pieces.length < 1 || value.pieces.length > 24) {
-    throw new Error('Le manifeste doit définir entre 1 et 24 pièces.');
+  if (!Array.isArray(value.pieces) || value.pieces.length < 1 || value.pieces.length > MAX_PIECES) {
+    throw new Error('Le manifeste doit définir entre 1 et 5 000 pièces.');
   }
   const ids = new Set<string>();
   const pieces = value.pieces.map((entry: unknown): Piece => {
