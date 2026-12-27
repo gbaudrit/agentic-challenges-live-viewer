@@ -33,7 +33,9 @@ Un autre port peut être choisi avec `--port 4180`. Sous PowerShell, utiliser `n
 npm start
 ```
 
-Ouvrir l’adresse affichée et saisir le chemin du checkout principal ou d’un worktree dans **Ouvrir un challenge**. Le Viewer cherche `agentic-challenge.json` à la racine du worktree sélectionné. Si le fichier est absent ou invalide, choisir un manifeste JSON dans la boîte de dialogue. Le fichier peut se trouver dans un dossier externe au dépôt.
+Ouvrir l’adresse affichée, puis utiliser **Parcourir…** dans **Ouvrir un challenge** pour sélectionner le checkout principal ou un worktree. Le Viewer cherche `agentic-challenge.json` à la racine du worktree sélectionné. Si le fichier est absent ou invalide, choisir un manifeste JSON dans la boîte de dialogue. Le fichier peut se trouver dans un dossier externe au dépôt.
+
+Le sélecteur s’ouvre sur le bureau où tourne le serveur. Il utilise le dialogue de Windows ou, sous Linux, Zenity ou KDialog dans une session graphique. La saisie du chemin reste possible dans le champ.
 
 Le bouton **Configurer le challenge** permet de choisir un autre dépôt ou manifeste pendant que le serveur tourne. Les chemins relatifs sont résolus depuis le dossier de lancement du Viewer.
 

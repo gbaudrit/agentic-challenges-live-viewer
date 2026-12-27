@@ -91,7 +91,10 @@
       <form id="configuration-form">
         <h1 id="configuration-title">Ouvrir un challenge</h1>
         <label for="repository">Dossier du dépôt Git ou du worktree</label>
-        <input id="repository" type="text" value="." required spellcheck="false" autocomplete="off">
+        <div class="repository-field">
+          <input id="repository" type="text" value="." required spellcheck="false" autocomplete="off">
+          <button id="browse-repository" class="fullscreen" type="button">Parcourir…</button>
+        </div>
         <label for="manifest-file">Manifeste JSON</label>
         <input id="manifest-file" type="file" accept=".json,application/json" aria-describedby="manifest-help">
         <p id="manifest-help">Sans fichier choisi, le Viewer utilise <code>agentic-challenge.json</code> à la racine du dossier Git sélectionné.</p>

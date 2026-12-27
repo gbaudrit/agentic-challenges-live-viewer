@@ -45,6 +45,7 @@ test('configure et change le challenge depuis le navigateur, avec un manifeste p
   await page.goto(url);
   const dialog = page.getByRole('dialog', { name: 'Ouvrir un challenge' });
   const repository = dialog.getByLabel('Dossier du dépôt Git ou du worktree');
+  const browse = dialog.getByRole('button', { name: 'Parcourir…' });
   const submit = dialog.getByRole('button', { name: 'Ouvrir le challenge' });
   const file = dialog.getByLabel('Manifeste JSON');
   await expect(dialog).toBeVisible();
@@ -52,11 +53,30 @@ test('configure et change le challenge depuis le navigateur, avec un manifeste p
     headers: { Origin: 'https://example.invalid' },
     data: { repo: fixture.worktrees.roof }
   })).status()).toBe(403);
+  expect((await request.post(url + '/configuration/browse', {
+    headers: { Origin: 'https://example.invalid' }
+  })).status()).toBe(403);
 
   const sample = JSON.parse(await readFile(fixture.manifest, 'utf8'));
   const worktree = fixture.worktrees.roof;
   await writeFile(join(worktree, 'agentic-challenge.json'), JSON.stringify({ ...sample, name: 'Manifeste du worktree' }));
-  await repository.fill(join(worktree, 'src'));
+  let pickerResult = 204;
+  await page.route('**/configuration/browse', async route => {
+    expect(route.request().method()).toBe('POST');
+    if (pickerResult === 204) await route.fulfill({ status: 204 });
+    else if (pickerResult === 503) await route.fulfill({ status: 503, json: { message: 'Sélecteur indisponible.' } });
+    else await route.fulfill({ status: 200, json: { directory: join(worktree, 'src') } });
+  });
+  await browse.click();
+  await expect(browse).toBeEnabled();
+  await expect(repository).toHaveValue('.');
+  pickerResult = 503;
+  await browse.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Sélecteur indisponible.');
+  await expect(repository).toBeEditable();
+  pickerResult = 200;
+  await browse.click();
+  await expect(repository).toHaveValue(join(worktree, 'src'));
   await submit.click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Manifeste du worktree' })).toBeVisible();

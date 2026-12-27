@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { MAX_CONFIGURATION_BYTES } from '../shared/model.js';
 import type { Manifest } from '../shared/model.js';
 import { DefaultManifestError, selectConfiguration } from './configuration.js';
+import { pickFolder } from './folder-picker.js';
 import { createMonitor } from './monitor.js';
 
 type Configuration = Awaited<ReturnType<typeof selectConfiguration>>;
@@ -62,7 +63,7 @@ async function readSelection(req: IncomingMessage) {
   if (selection.manifestText !== undefined && typeof selection.manifestText !== 'string') {
     throw new Error('Sélectionne un manifeste JSON.');
   }
-  return { repo: selection.repo.trim(), manifestText: selection.manifestText };
+  return { repo: selection.repo, manifestText: selection.manifestText };
 }
 
 function configurationError(res: ServerResponse, status: number, message: string, manifestRequired = false) {
@@ -81,6 +82,7 @@ export async function serve(options: {
   const html = await readFile(join(webRoot, 'index.html'));
   let scene = options.configuration ? await prepareScene(options.configuration) : undefined;
   let configuring = false;
+  let browsing = false;
 
   let port = options.port;
   const server = createServer(async (req, res) => {
@@ -93,9 +95,33 @@ export async function serve(options: {
       return;
     }
     const path = req.url;
-    if (path === '/configuration' && req.method === 'POST') {
+    if ((path === '/configuration' || path === '/configuration/browse') && req.method === 'POST') {
       if (req.headers.origin !== `http://${host}`) {
         configurationError(res, 403, 'Cette configuration doit être envoyée depuis le Viewer.');
+        return;
+      }
+      if (path === '/configuration/browse') {
+        if (browsing) {
+          configurationError(res, 409, 'Un sélecteur de dossiers est déjà ouvert.');
+          return;
+        }
+        browsing = true;
+        const abort = new AbortController();
+        res.once('close', () => abort.abort());
+        try {
+          const directory = await pickFolder(scene?.repositoryPath ?? options.initialPrompt?.repo ?? '.', abort.signal);
+          if (res.destroyed) return;
+          if (directory) {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              .end(JSON.stringify({ directory }));
+          } else {
+            res.writeHead(204).end();
+          }
+        } catch (error) {
+          if (!res.destroyed) configurationError(res, 503, (error as Error).message);
+        } finally {
+          browsing = false;
+        }
         return;
       }
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') {

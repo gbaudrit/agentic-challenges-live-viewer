@@ -30,6 +30,7 @@ const viewer = element('#viewer');
 const configuration = element<HTMLDialogElement>('#configuration');
 const form = element<HTMLFormElement>('#configuration-form');
 const repoInput = element<HTMLInputElement>('#repository');
+const browseRepository = element<HTMLButtonElement>('#browse-repository');
 const manifestInput = element<HTMLInputElement>('#manifest-file');
 const formError = element('#configuration-error');
 const openConfiguration = element<HTMLButtonElement>('#open-configuration');
@@ -37,6 +38,8 @@ const cancelConfiguration = element<HTMLButtonElement>('#cancel-configuration');
 const applyConfiguration = element<HTMLButtonElement>('#apply-configuration');
 let configured = false;
 let repositoryPath = '';
+let pickedDirectory: string | undefined;
+let folderRequest: AbortController | undefined;
 
 function panel(id: 'live' | 'integrated') {
   const root = element(`#${id}`);
@@ -148,23 +151,51 @@ openConfiguration.addEventListener('click', () => {
 });
 cancelConfiguration.addEventListener('click', () => configuration.close());
 configuration.addEventListener('cancel', event => {
-  if (!configured || applyConfiguration.disabled) event.preventDefault();
+  if (!configured || (applyConfiguration.disabled && !folderRequest)) event.preventDefault();
+});
+configuration.addEventListener('close', () => folderRequest?.abort());
+browseRepository.addEventListener('click', async () => {
+  const request = new AbortController();
+  folderRequest = request;
+  formError.hidden = true;
+  browseRepository.disabled = true;
+  applyConfiguration.disabled = true;
+  try {
+    const response = await fetch('/configuration/browse', { method: 'POST', signal: request.signal });
+    if (response.status === 204) return;
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message);
+    pickedDirectory = result.directory;
+    repoInput.value = result.directory;
+    repoInput.focus();
+  } catch (error) {
+    if (!request.signal.aborted) {
+      formError.textContent = (error as Error).message;
+      formError.hidden = false;
+    }
+  } finally {
+    folderRequest = undefined;
+    browseRepository.disabled = false;
+    applyConfiguration.disabled = false;
+  }
 });
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (applyConfiguration.disabled) return;
   formError.hidden = true;
   applyConfiguration.disabled = true;
+  browseRepository.disabled = true;
   applyConfiguration.textContent = 'Ouverture…';
   cancelConfiguration.disabled = true;
   try {
     const file = manifestInput.files?.[0];
     if (file && file.size > MAX_CONFIGURATION_BYTES) throw new Error('Le manifeste est trop volumineux.');
+    const path = repoInput.value;
     const response = await fetch('/configuration', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        repo: repoInput.value.trim().replace(/^(["'])(.*)\1$/, '$2'),
+        repo: path === pickedDirectory || path === repositoryPath ? path : path.trim().replace(/^(["'])(.*)\1$/, '$2'),
         manifestText: file ? await file.text() : undefined
       })
     });
@@ -180,6 +211,7 @@ form.addEventListener('submit', async event => {
     formError.hidden = false;
   } finally {
     applyConfiguration.disabled = false;
+    browseRepository.disabled = false;
     applyConfiguration.textContent = 'Ouvrir le challenge';
     cancelConfiguration.disabled = false;
   }
