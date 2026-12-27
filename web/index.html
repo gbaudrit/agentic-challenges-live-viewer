@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#101416">
+    <title>Agentic Challenges Live Viewer</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Agentic Challenges Live Viewer">
+        <svg width="29" height="29" viewBox="0 0 30 30" aria-hidden="true">
+          <path d="M15 2 28 9.5v11L15 28 2 20.5v-11Z M2 9.5 15 17l13-7.5 M15 17v11 M8.5 5.75l13 7.5v5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+        <span><strong>Agentic Challenges</strong><small>Live Viewer</small></span>
+      </a>
+      <div class="top-actions">
+        <span id="connection" class="connection" role="status"><i></i>Connexion…</span>
+        <button id="open-configuration" class="fullscreen configuration-button" type="button" aria-label="Configurer le challenge" hidden>
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M2.5 6V4.5h5l1.5 2h8.5v9h-15Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+          <span>Configuration</span>
+        </button>
+        <button id="fullscreen" class="fullscreen" type="button" aria-pressed="false">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Plein écran</span>
+        </button>
+      </div>
+    </header>
+    <main id="viewer" hidden>
+      <div class="challenge">
+        <h1 id="challenge-name">Chargement du challenge…</h1>
+        <div class="last-change">Dernière actualisation <time id="updated-at">—</time></div>
+      </div>
+      <p class="offline" role="status" hidden>Connexion interrompue. Dernier état reçu.</p>
+      <div class="panels">
+        <section class="panel live" id="live" aria-labelledby="live-title">
+          <header class="panel-header">
+            <div class="panel-icon" aria-hidden="true">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
+                <path d="M2 12h4l3-7 5 14 3-7h5" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div>
+              <h2 id="live-title">Live Workspace</h2>
+              <p>Fichiers des worktrees</p>
+            </div>
+            <span class="count"></span>
+          </header>
+          <div class="stage">
+            <div class="scene" role="img" aria-label="Figure composée depuis les worktrees"></div>
+            <p class="empty" hidden>Aucune pièce à afficher</p>
+            <span class="coordinates" aria-label="Référentiel de coordonnées"></span>
+          </div>
+          <p class="panel-issue" role="status" hidden></p>
+          <div class="pieces">
+            <div class="list-header"><span>Pièce / Branche source</span><span>État</span></div>
+            <ul aria-label="Pièces de travail"></ul>
+          </div>
+        </section>
+        <section class="panel integrated" id="integrated" aria-labelledby="integrated-title">
+          <header class="panel-header">
+            <div class="panel-icon" aria-hidden="true">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
+                <path d="M2 12h6m8 0h6M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div>
+              <h2 id="integrated-title">Integrated Result</h2>
+              <p id="integration-ref">Référence d’intégration</p>
+            </div>
+            <span class="count"></span>
+          </header>
+          <div class="stage">
+            <div class="scene" role="img" aria-label="Figure composée depuis le commit d’intégration"></div>
+            <p class="empty" hidden>Aucune pièce à afficher</p>
+            <code id="revision" class="coordinates" aria-label="Révision d’intégration"></code>
+          </div>
+          <p class="panel-issue" role="status" hidden></p>
+          <div class="pieces">
+            <div class="list-header"><span>Pièce / Branche source</span><span>État</span></div>
+            <ul aria-label="Pièces intégrées"></ul>
+          </div>
+        </section>
+      </div>
+    </main>
+    <dialog id="configuration" aria-labelledby="configuration-title">
+      <form id="configuration-form">
+        <h1 id="configuration-title">Configurer un challenge</h1>
+        <fieldset id="challenge-mode" class="challenge-mode">
+          <legend>Mode</legend>
+          <label><input id="mode-open" type="radio" name="challenge-mode" checked> Ouvrir un challenge en cours</label>
+          <label><input id="mode-start" type="radio" name="challenge-mode"> Démarrer un nouveau challenge</label>
+        </fieldset>
+        <label for="repository">Dossier du dépôt Git ou du worktree</label>
+        <div class="repository-field">
+          <input id="repository" type="text" value="." required spellcheck="false" autocomplete="off">
+          <button id="browse-repository" class="fullscreen" type="button">Parcourir…</button>
+        </div>
+        <fieldset id="open-fields" class="configuration-fields">
+          <label for="manifest-file">Manifeste JSON</label>
+          <input id="manifest-file" type="file" accept=".json,application/json" aria-describedby="manifest-help">
+          <p id="manifest-help">Sans fichier choisi, le Viewer utilise <code>agentic-challenge.json</code> à la racine du dossier Git sélectionné.</p>
+        </fieldset>
+        <fieldset id="start-fields" class="configuration-fields" hidden disabled>
+          <label for="archive-file">Archive ZIP locale</label>
+          <input id="archive-file" type="file" accept=".zip,application/zip" aria-describedby="archive-help">
+          <label for="archive-url">Ou URL de l’archive ZIP</label>
+          <input id="archive-url" type="url" autocomplete="off" spellcheck="false" aria-describedby="archive-help">
+          <p id="archive-help">L’archive est extraite à la racine du dépôt ou worktree choisi. En cas de conflit avec un fichier existant, l’import s’arrête.</p>
+        </fieldset>
+        <p id="configuration-status" role="status" hidden></p>
+        <p id="configuration-error" role="alert" hidden></p>
+        <div class="configuration-actions">
+          <button id="cancel-configuration" class="fullscreen" type="button">Annuler</button>
+          <button id="apply-configuration" class="fullscreen" type="submit">Ouvrir le challenge</button>
+        </div>
+      </form>
+    </dialog>
+    <template id="piece-row">
+      <li class="piece">
+        <div class="source"><span class="piece-name"></span><code class="branch"></code></div>
+        <div class="result"><span class="status"></span><small class="fallback" hidden>Version intégrée affichée</small></div>
+        <small class="detail" hidden></small>
+      </li>
+    </template>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

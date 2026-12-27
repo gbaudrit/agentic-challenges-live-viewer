@@ -1,0 +1,12 @@
+{
+  "name": "House Puzzle",
+  "viewBox": "0 0 400 320",
+  "integrationRef": "refs/heads/integration/house-puzzle",
+  "pieces": [
+    { "id": "terrain", "name": "Terrain", "branch": "feature/setting", "path": "src/pieces/terrain.svg", "layer": 0 },
+    { "id": "sun", "name": "Soleil", "branch": "feature/setting", "path": "src/pieces/sun.svg", "layer": 1 },
+    { "id": "walls", "name": "Murs", "branch": "feature/walls", "path": "src/pieces/walls.svg", "layer": 2 },
+    { "id": "roof", "name": "Toit", "branch": "feature/roof", "path": "src/pieces/roof.svg", "layer": 3 },
+    { "id": "openings", "name": "Porte et fenêtres", "branch": "feature/openings", "path": "src/pieces/openings.svg", "layer": 4 }
+  ]
+}
