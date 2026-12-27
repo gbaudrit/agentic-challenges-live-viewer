@@ -16,6 +16,12 @@
       </a>
       <div class="top-actions">
         <span id="connection" class="connection" role="status"><i></i>Connexion…</span>
+        <button id="open-configuration" class="fullscreen configuration-button" type="button" aria-label="Configurer le challenge" hidden>
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M2.5 6V4.5h5l1.5 2h8.5v9h-15Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+          <span>Configuration</span>
+        </button>
         <button id="fullscreen" class="fullscreen" type="button" aria-pressed="false">
           <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -24,7 +30,7 @@
         </button>
       </div>
     </header>
-    <main>
+    <main id="viewer" hidden>
       <div class="challenge">
         <h1 id="challenge-name">Chargement du challenge…</h1>
         <div class="last-change">Dernière actualisation <time id="updated-at">—</time></div>
@@ -81,6 +87,21 @@
         </section>
       </div>
     </main>
+    <dialog id="configuration" aria-labelledby="configuration-title">
+      <form id="configuration-form">
+        <h1 id="configuration-title">Ouvrir un challenge</h1>
+        <label for="repository">Dossier du dépôt Git ou du worktree</label>
+        <input id="repository" type="text" value="." required spellcheck="false" autocomplete="off">
+        <label for="manifest-file">Manifeste JSON</label>
+        <input id="manifest-file" type="file" accept=".json,application/json" aria-describedby="manifest-help">
+        <p id="manifest-help">Sans fichier choisi, le Viewer utilise <code>agentic-challenge.json</code> à la racine du dossier Git sélectionné.</p>
+        <p id="configuration-error" role="alert" hidden></p>
+        <div class="configuration-actions">
+          <button id="cancel-configuration" class="fullscreen" type="button">Annuler</button>
+          <button id="apply-configuration" class="fullscreen" type="submit">Ouvrir le challenge</button>
+        </div>
+      </form>
+    </dialog>
     <template id="piece-row">
       <li class="piece">
         <div class="source"><span class="piece-name"></span><code class="branch"></code></div>

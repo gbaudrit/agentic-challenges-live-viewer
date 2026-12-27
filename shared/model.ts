@@ -1,3 +1,5 @@
+export const MAX_CONFIGURATION_BYTES = 24 * 1024 * 1024;
+
 export type ViewBox = [number, number, number, number];
 
 export type Piece = {

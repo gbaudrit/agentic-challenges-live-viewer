@@ -1,8 +1,10 @@
 import './style.css';
+import { MAX_CONFIGURATION_BYTES } from '../shared/model.js';
 import type { Manifest, PieceState, Snapshot, Update } from '../shared/model.js';
 
 type DisplayPiece = Pick<Manifest['pieces'][number], 'id' | 'name' | 'branch'>;
 type Initial = Pick<Manifest, 'name' | 'viewBox' | 'integrationRef'> & {
+  repositoryPath: string;
   pieces: DisplayPiece[];
   snapshot: Snapshot;
 };
@@ -24,7 +26,17 @@ const connection = element('#connection');
 const offline = element('.offline');
 const updated = element<HTMLTimeElement>('#updated-at');
 const revision = element('#revision');
+const viewer = element('#viewer');
+const configuration = element<HTMLDialogElement>('#configuration');
+const form = element<HTMLFormElement>('#configuration-form');
+const repoInput = element<HTMLInputElement>('#repository');
+const manifestInput = element<HTMLInputElement>('#manifest-file');
+const formError = element('#configuration-error');
+const openConfiguration = element<HTMLButtonElement>('#open-configuration');
+const cancelConfiguration = element<HTMLButtonElement>('#cancel-configuration');
+const applyConfiguration = element<HTMLButtonElement>('#apply-configuration');
 let configured = false;
+let repositoryPath = '';
 
 function panel(id: 'live' | 'integrated') {
   const root = element(`#${id}`);
@@ -117,8 +129,75 @@ function apply(update: Snapshot | Update) {
 }
 
 let definition = '';
+function showConfiguration(message = '') {
+  formError.textContent = message;
+  formError.hidden = !message;
+  cancelConfiguration.hidden = !configured;
+  if (!configuration.open) configuration.showModal();
+}
+
+function connected() {
+  offline.hidden = true;
+  connection.dataset.state = 'online';
+  connection.lastChild!.textContent = 'Connecté';
+}
+
+openConfiguration.addEventListener('click', () => {
+  repoInput.value = repositoryPath;
+  showConfiguration();
+});
+cancelConfiguration.addEventListener('click', () => configuration.close());
+configuration.addEventListener('cancel', event => {
+  if (!configured || applyConfiguration.disabled) event.preventDefault();
+});
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (applyConfiguration.disabled) return;
+  formError.hidden = true;
+  applyConfiguration.disabled = true;
+  applyConfiguration.textContent = 'Ouverture…';
+  cancelConfiguration.disabled = true;
+  try {
+    const file = manifestInput.files?.[0];
+    if (file && file.size > MAX_CONFIGURATION_BYTES) throw new Error('Le manifeste est trop volumineux.');
+    const response = await fetch('/configuration', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        repo: repoInput.value.trim().replace(/^(["'])(.*)\1$/, '$2'),
+        manifestText: file ? await file.text() : undefined
+      })
+    });
+    if (!response.ok) {
+      const { message, manifestRequired } = await response.json();
+      if (manifestRequired) manifestInput.focus();
+      throw new Error(message);
+    }
+    manifestInput.value = '';
+    configuration.close();
+  } catch (error) {
+    formError.textContent = (error as Error).message;
+    formError.hidden = false;
+  } finally {
+    applyConfiguration.disabled = false;
+    applyConfiguration.textContent = 'Ouvrir le challenge';
+    cancelConfiguration.disabled = false;
+  }
+});
+
+events.addEventListener('configuration-required', event => {
+  const prompt: { repo?: string; message?: string } = JSON.parse(event.data);
+  connected();
+  configured = false;
+  viewer.hidden = true;
+  openConfiguration.hidden = true;
+  if (!configuration.open && prompt.repo) repoInput.value = prompt.repo;
+  showConfiguration(prompt.message);
+});
+
 events.addEventListener('snapshot', event => {
   const initial: Initial = JSON.parse(event.data);
+  repositoryPath = initial.repositoryPath;
   const key = JSON.stringify([initial.name, initial.viewBox, initial.integrationRef, initial.pieces]);
   if (key !== definition) {
     definition = key;
@@ -131,10 +210,11 @@ events.addEventListener('snapshot', event => {
     integrated.init(initial.pieces, initial.viewBox);
   }
   apply(initial.snapshot);
+  if (!configured) configuration.close();
   configured = true;
-  offline.hidden = true;
-  connection.dataset.state = 'online';
-  connection.lastChild!.textContent = 'Connecté';
+  viewer.hidden = false;
+  openConfiguration.hidden = false;
+  connected();
 });
 events.addEventListener('update', event => apply(JSON.parse(event.data) as Update));
 events.onerror = () => {

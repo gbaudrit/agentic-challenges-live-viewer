@@ -91,6 +91,11 @@ export async function connectGit(repo: string) {
   const run = (args: string[], limit?: number, input?: string) => git([`--git-dir=${gitDir}`, ...args], limit, input);
 
   return {
+    repositoryPath: repo,
+    async selectedRoot(): Promise<string> {
+      const output = await git(['-C', repo, 'rev-parse', '--show-toplevel']).catch(() => undefined);
+      return output ? output.toString('utf8').replace(/\r?\n$/, '') : repo;
+    },
     async worktrees(): Promise<Worktree[]> {
       const output = await run(['worktree', 'list', '--porcelain', '-z'], 16 * 1024 * 1024);
       return mapInBatches(parseWorktrees(output.toString('utf8')), async tree => {

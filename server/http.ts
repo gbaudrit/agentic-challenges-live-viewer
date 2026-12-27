@@ -1,10 +1,15 @@
 import { createServer } from 'node:http';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { MAX_CONFIGURATION_BYTES } from '../shared/model.js';
 import type { Manifest } from '../shared/model.js';
-import type { createMonitor } from './monitor.js';
+import { DefaultManifestError, selectConfiguration } from './configuration.js';
+import { createMonitor } from './monitor.js';
+
+type Configuration = Awaited<ReturnType<typeof selectConfiguration>>;
+type Scene = { manifest: Manifest; monitor: ReturnType<typeof createMonitor>; repositoryPath: string };
 
 const securityHeaders = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
@@ -17,16 +22,65 @@ function event(name: string, value: unknown): string {
   return `event: ${name}\ndata: ${JSON.stringify(value)}\n\n`;
 }
 
+function snapshot({ manifest, monitor, repositoryPath }: Scene): string {
+  return event('snapshot', {
+    repositoryPath,
+    name: manifest.name,
+    viewBox: manifest.viewBox,
+    integrationRef: manifest.integrationRef,
+    pieces: manifest.pieces.map(({ id, name, branch }) => ({ id, name, branch })),
+    snapshot: monitor.snapshot
+  });
+}
+
+async function prepareScene({ git, manifest }: Configuration): Promise<Scene> {
+  const monitor = createMonitor(git, manifest);
+  await monitor.scan();
+  return { manifest, monitor, repositoryPath: git.repositoryPath };
+}
+
+class ConfigurationTooLarge extends Error {}
+
+async function readSelection(req: IncomingMessage) {
+  if (Number(req.headers['content-length']) > MAX_CONFIGURATION_BYTES) throw new ConfigurationTooLarge();
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+    length += chunk.length;
+    if (length > MAX_CONFIGURATION_BYTES) throw new ConfigurationTooLarge();
+    chunks.push(chunk);
+  }
+  let selection: { repo?: unknown; manifestText?: unknown } | null;
+  try {
+    selection = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new Error('La configuration doit être un objet JSON valide.');
+  }
+  if (typeof selection?.repo !== 'string' || !selection.repo.trim() || selection.repo.includes('\0')) {
+    throw new Error('Indique le chemin du dépôt ou du worktree.');
+  }
+  if (selection.manifestText !== undefined && typeof selection.manifestText !== 'string') {
+    throw new Error('Sélectionne un manifeste JSON.');
+  }
+  return { repo: selection.repo.trim(), manifestText: selection.manifestText };
+}
+
+function configurationError(res: ServerResponse, status: number, message: string, manifestRequired = false) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+    .end(JSON.stringify({ message, manifestRequired }));
+}
+
 export async function serve(options: {
-  manifest: Manifest;
-  monitor: ReturnType<typeof createMonitor>;
+  configuration?: Configuration;
+  initialPrompt?: { repo: string; message: string };
   webRoot: string;
   port: number;
 }) {
-  const { manifest, monitor, webRoot } = options;
+  const { webRoot } = options;
   const clients = new Set<ServerResponse>();
   const html = await readFile(join(webRoot, 'index.html'));
-  await monitor.scan();
+  let scene = options.configuration ? await prepareScene(options.configuration) : undefined;
+  let configuring = false;
 
   let port = options.port;
   const server = createServer(async (req, res) => {
@@ -38,11 +92,44 @@ export async function serve(options: {
       res.writeHead(403).end();
       return;
     }
+    const path = req.url;
+    if (path === '/configuration' && req.method === 'POST') {
+      if (req.headers.origin !== `http://${host}`) {
+        configurationError(res, 403, 'Cette configuration doit être envoyée depuis le Viewer.');
+        return;
+      }
+      if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+        configurationError(res, 415, 'La configuration doit être envoyée en JSON.');
+        return;
+      }
+      if (configuring) {
+        configurationError(res, 409, 'Une configuration est déjà en cours.');
+        return;
+      }
+      configuring = true;
+      try {
+        const selection = await readSelection(req);
+        const next = await prepareScene(await selectConfiguration(selection));
+        if (stopped) return;
+        scene = next;
+        broadcast(snapshot(next));
+        res.writeHead(204).end();
+      } catch (error) {
+        req.resume();
+        if (error instanceof ConfigurationTooLarge) {
+          configurationError(res, 413, 'La configuration est trop volumineuse.');
+        } else {
+          configurationError(res, 422, (error as Error).message, error instanceof DefaultManifestError);
+        }
+      } finally {
+        configuring = false;
+      }
+      return;
+    }
     if (req.method !== 'GET') {
       res.writeHead(405, { Allow: 'GET' }).end();
       return;
     }
-    const path = req.url;
     if (path === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
     } else if (path === '/events') {
@@ -53,15 +140,9 @@ export async function serve(options: {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
       clients.add(res);
       res.on('close', () => { clients.delete(res); });
-      res.write('retry: 1000\n\n' + event('snapshot', {
-        name: manifest.name,
-        viewBox: manifest.viewBox,
-        integrationRef: manifest.integrationRef,
-        pieces: manifest.pieces.map(({ id, name, branch }) => ({ id, name, branch })),
-        snapshot: monitor.snapshot
-      }));
+      res.write('retry: 1000\n\n' + (scene ? snapshot(scene) : event('configuration-required', options.initialPrompt ?? {})));
     } else if (path && /^\/pieces\/[a-f0-9]{64}\.svg$/.test(path)) {
-      const svg = monitor.getAsset(path);
+      const svg = scene?.monitor.getAsset(path);
       if (!svg) {
         res.writeHead(404).end();
         return;
@@ -96,12 +177,13 @@ export async function serve(options: {
     }
   }
   async function poll() {
+    const current = scene;
     try {
-      const update = await monitor.scan();
-      if (update) broadcast(event('update', update));
+      const update = await current?.monitor.scan();
+      if (update && current === scene) broadcast(event('update', update));
     } catch (error) {
       console.error('Échec de l’actualisation du Viewer.', error);
-      for (const client of clients) client.destroy();
+      if (current === scene) for (const client of clients) client.destroy();
     } finally {
       if (!stopped) timer = setTimeout(poll, 1000);
     }

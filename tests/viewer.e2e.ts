@@ -9,9 +9,9 @@ import { createDemo, fixtureGit } from './demo.js';
 let fixture: ReturnType<typeof createDemo>;
 let server: ChildProcess | undefined;
 
-async function launch(port = '0'): Promise<string> {
+async function launch(port = '0', args = ['--repo', fixture.repo, '--manifest', fixture.manifest]): Promise<string> {
   const child = spawn(process.execPath, [
-    'dist/server/cli.js', '--repo', fixture.repo, '--manifest', fixture.manifest, '--port', port
+    'dist/server/cli.js', '--port', port, ...args
   ], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   server = child;
   return new Promise((resolve, reject) => {
@@ -38,6 +38,43 @@ test.beforeEach(() => { fixture = createDemo(); });
 test.afterEach(async () => {
   await stop();
   if (fixture) await rm(fixture.root, { recursive: true, force: true });
+});
+
+test('configure et change le challenge depuis le navigateur, avec un manifeste par défaut ou choisi', async ({ page, request }) => {
+  const url = await launch('0', []);
+  await page.goto(url);
+  const dialog = page.getByRole('dialog', { name: 'Ouvrir un challenge' });
+  const repository = dialog.getByLabel('Dossier du dépôt Git ou du worktree');
+  const submit = dialog.getByRole('button', { name: 'Ouvrir le challenge' });
+  const file = dialog.getByLabel('Manifeste JSON');
+  await expect(dialog).toBeVisible();
+  expect((await request.post(url + '/configuration', {
+    headers: { Origin: 'https://example.invalid' },
+    data: { repo: fixture.worktrees.roof }
+  })).status()).toBe(403);
+
+  const sample = JSON.parse(await readFile(fixture.manifest, 'utf8'));
+  const worktree = fixture.worktrees.roof;
+  await writeFile(join(worktree, 'agentic-challenge.json'), JSON.stringify({ ...sample, name: 'Manifeste du worktree' }));
+  await repository.fill(join(worktree, 'src'));
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Manifeste du worktree' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Configurer le challenge' }).click();
+  await expect(repository).toHaveValue(join(worktree, 'src'));
+  await repository.fill(fixture.repo);
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('Aucun agentic-challenge.json');
+  await file.setInputFiles({
+    name: 'challenge.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...sample, name: 'Manifeste choisi' }))
+  });
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Manifeste choisi' })).toBeVisible();
+  await expect(page.getByLabel('5 pièces disponibles sur 5')).toBeVisible();
+  expect(page.url()).toBe(url + '/');
 });
 
 test('superpose les pièces et rafraîchit indépendamment les couches, y compris après reconnexion', async ({ page }) => {

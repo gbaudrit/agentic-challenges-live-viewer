@@ -30,10 +30,24 @@ Un autre port peut être choisi avec `--port 4180`. Sous PowerShell, utiliser `n
 ## Observer un dépôt existant
 
 ```sh
+npm start
+```
+
+Ouvrir l’adresse affichée et saisir le chemin du checkout principal ou d’un worktree dans **Ouvrir un challenge**. Le Viewer cherche `agentic-challenge.json` à la racine du worktree sélectionné. Si le fichier est absent ou invalide, choisir un manifeste JSON dans la boîte de dialogue. Le fichier peut se trouver dans un dossier externe au dépôt.
+
+Le bouton **Configurer le challenge** permet de choisir un autre dépôt ou manifeste pendant que le serveur tourne. Les chemins relatifs sont résolus depuis le dossier de lancement du Viewer.
+
+### Options en ligne de commande
+
+Pour choisir les fichiers dans le terminal, lancer `npm start -- --interactive`. Pour automatiser le démarrage, passer les chemins directement.
+
+```sh
 npm start -- --repo "/chemin/du/depot" --manifest "/chemin/du/challenge.json"
 ```
 
-`--repo` accepte le checkout principal ou un worktree associé. Le manifeste est un fichier externe au projet observé. Git découvre les worktrees enregistrés, quel que soit leur emplacement. Le Viewer relance le contrôle des fichiers, des worktrees et de la référence locale une seconde après chaque passage. La durée du contrôle et du rendu dépend du nombre et de la taille des SVG. Le navigateur reçoit les changements via SSE et reprend un état complet après une reconnexion.
+Avec `--repo` seul, le Viewer tente d’utiliser le manifeste par défaut et ouvre la configuration dans l’IHM si un autre fichier est nécessaire.
+
+Git découvre les worktrees enregistrés, quel que soit leur emplacement. Le Viewer relance le contrôle des fichiers, des worktrees et de la référence locale une seconde après chaque passage. La durée du contrôle et du rendu dépend du nombre et de la taille des SVG. Le navigateur reçoit les changements via SSE et reprend un état complet après une reconnexion.
 
 ### Manifeste
 
@@ -58,7 +72,7 @@ npm start -- --repo "/chemin/du/depot" --manifest "/chemin/du/challenge.json"
 
 Depuis le dépôt à observer, lancer `claude --worktree house-roof`. Après création du worktree, exécuter `git worktree list --porcelain` depuis le dépôt pour relever la branche exacte. Reporter son nom sans le préfixe `refs/heads/` dans le champ `branch` de la pièce. [Documentation Claude Code sur les worktrees](https://code.claude.com/docs/en/worktrees)
 
-Lancer le Viewer avec le manifeste et demander à Claude Code d’éditer le SVG de la pièce dans ce worktree, en conservant le `viewBox` commun. Enregistrer la pièce sans commit pour constater la différence entre les panneaux. Redémarrer le Viewer après une modification du manifeste.
+Lancer le Viewer avec le manifeste et demander à Claude Code d’éditer le SVG de la pièce dans ce worktree, en conservant le `viewBox` commun. Enregistrer la pièce sans commit pour constater la différence entre les panneaux. Après une modification du manifeste, le rouvrir depuis **Configurer le challenge**.
 
 ## Tests
 
