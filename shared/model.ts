@@ -1,4 +1,6 @@
 export const MAX_CONFIGURATION_BYTES = 24 * 1024 * 1024;
+export const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+export const DEFAULT_MANIFEST_NAME = 'agentic-challenge.json';
 
 export type ViewBox = [number, number, number, number];
 

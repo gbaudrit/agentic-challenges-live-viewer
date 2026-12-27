@@ -65,8 +65,23 @@ button { font: inherit; }
 #configuration-form { display: grid; gap: 9px; }
 #configuration-form h1 { margin: 0 0 9px; font-size: 24px; }
 #configuration-form label { margin-top: 6px; font-size: 13px; font-weight: 600; }
+#configuration-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.challenge-mode { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.challenge-mode legend { margin-bottom: 4px; padding: 0; color: var(--muted); font-size: 12px; }
+.challenge-mode label {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #415053;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.challenge-mode label:has(input:checked) { border-color: #78e7db; background: #213637; }
+.challenge-mode input { margin: 2px 0 0; accent-color: #78e7db; }
+.configuration-fields { display: grid; gap: 9px; }
 .repository-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-#configuration-form input {
+#configuration-form input:not([type="radio"]) {
   min-width: 0;
   width: 100%;
   padding: 8px;
@@ -77,8 +92,10 @@ button { font: inherit; }
   font: inherit;
   font-size: 13px;
 }
-#manifest-help { margin: 0; color: var(--muted); font-size: 12px; }
-#configuration-error { margin: 0; color: #ffb6b0; font-size: 13px; overflow-wrap: anywhere; }
+#manifest-help, #archive-help { margin: 0; color: var(--muted); font-size: 12px; }
+#configuration-status, #configuration-error { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+#configuration-status { color: #78e7db; }
+#configuration-error { color: #ffb6b0; }
 .configuration-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 9px; }
 #apply-configuration { color: #101416; background: #78e7db; border-color: #78e7db; font-weight: 650; }
 #apply-configuration:hover { background: #a4f5ea; }

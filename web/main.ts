@@ -1,5 +1,5 @@
 import './style.css';
-import { MAX_CONFIGURATION_BYTES } from '../shared/model.js';
+import { MAX_ARCHIVE_BYTES, MAX_CONFIGURATION_BYTES } from '../shared/model.js';
 import type { Manifest, PieceState, Snapshot, Update } from '../shared/model.js';
 
 type DisplayPiece = Pick<Manifest['pieces'][number], 'id' | 'name' | 'branch'>;
@@ -29,10 +29,18 @@ const revision = element('#revision');
 const viewer = element('#viewer');
 const configuration = element<HTMLDialogElement>('#configuration');
 const form = element<HTMLFormElement>('#configuration-form');
+const mode = element<HTMLFieldSetElement>('#challenge-mode');
+const openMode = element<HTMLInputElement>('#mode-open');
+const startMode = element<HTMLInputElement>('#mode-start');
+const openFields = element<HTMLFieldSetElement>('#open-fields');
+const startFields = element<HTMLFieldSetElement>('#start-fields');
+const archiveFile = element<HTMLInputElement>('#archive-file');
+const archiveUrl = element<HTMLInputElement>('#archive-url');
 const repoInput = element<HTMLInputElement>('#repository');
 const browseRepository = element<HTMLButtonElement>('#browse-repository');
 const manifestInput = element<HTMLInputElement>('#manifest-file');
 const formError = element('#configuration-error');
+const formStatus = element('#configuration-status');
 const openConfiguration = element<HTMLButtonElement>('#open-configuration');
 const cancelConfiguration = element<HTMLButtonElement>('#cancel-configuration');
 const applyConfiguration = element<HTMLButtonElement>('#apply-configuration');
@@ -132,9 +140,16 @@ function apply(update: Snapshot | Update) {
 }
 
 let definition = '';
+function showMode() {
+  openFields.hidden = openFields.disabled = startMode.checked;
+  startFields.hidden = startFields.disabled = !startMode.checked;
+  applyConfiguration.textContent = startMode.checked ? 'Démarrer le challenge' : 'Ouvrir le challenge';
+}
+
 function showConfiguration(message = '') {
   formError.textContent = message;
   formError.hidden = !message;
+  formStatus.hidden = true;
   cancelConfiguration.hidden = !configured;
   if (!configuration.open) configuration.showModal();
 }
@@ -147,7 +162,23 @@ function connected() {
 
 openConfiguration.addEventListener('click', () => {
   repoInput.value = repositoryPath;
+  openMode.checked = true;
+  showMode();
   showConfiguration();
+});
+mode.addEventListener('change', () => {
+  if (startMode.checked && (repoInput.value === '.' || repoInput.value === repositoryPath)) {
+    repoInput.value = '';
+  }
+  formError.hidden = true;
+  formStatus.hidden = true;
+  showMode();
+});
+archiveFile.addEventListener('change', () => {
+  if (archiveFile.files?.length) archiveUrl.value = '';
+});
+archiveUrl.addEventListener('input', () => {
+  if (archiveUrl.value.trim()) archiveFile.value = '';
 });
 cancelConfiguration.addEventListener('click', () => configuration.close());
 configuration.addEventListener('cancel', event => {
@@ -179,32 +210,69 @@ browseRepository.addEventListener('click', async () => {
     applyConfiguration.disabled = false;
   }
 });
+function postSelection(path: string, data: unknown) {
+  return fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  });
+}
+
+async function submitConfiguration(repo: string, importing: boolean) {
+  if (importing) {
+    const file = archiveFile.files?.[0];
+    if (file) {
+      if (file.size > MAX_ARCHIVE_BYTES) throw new Error('L’archive dépasse 256 Mio.');
+      return fetch('/configuration/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/zip', 'X-Repository-Path': encodeURIComponent(repo) },
+        body: file
+      });
+    }
+    if (!archiveUrl.value.trim()) throw new Error('Choisis une archive ZIP locale ou indique son URL.');
+    return postSelection('/configuration/import', { repo, url: archiveUrl.value.trim() });
+  }
+  const file = manifestInput.files?.[0];
+  if (file && file.size > MAX_CONFIGURATION_BYTES) throw new Error('Le manifeste est trop volumineux.');
+  return postSelection('/configuration', { repo, manifestText: file ? await file.text() : undefined });
+}
+
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (applyConfiguration.disabled) return;
+  const importing = startMode.checked;
   formError.hidden = true;
+  formStatus.hidden = true;
+  mode.disabled = true;
   applyConfiguration.disabled = true;
   browseRepository.disabled = true;
-  applyConfiguration.textContent = 'Ouverture…';
+  applyConfiguration.textContent = importing ? 'Importation…' : 'Ouverture…';
   cancelConfiguration.disabled = true;
   try {
-    const file = manifestInput.files?.[0];
-    if (file && file.size > MAX_CONFIGURATION_BYTES) throw new Error('Le manifeste est trop volumineux.');
     const path = repoInput.value;
-    const response = await fetch('/configuration', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        repo: path === pickedDirectory || path === repositoryPath ? path : path.trim().replace(/^(["'])(.*)\1$/, '$2'),
-        manifestText: file ? await file.text() : undefined
-      })
-    });
+    const repo = path === pickedDirectory || path === repositoryPath ? path : path.trim().replace(/^(["'])(.*)\1$/, '$2');
+    const response = await submitConfiguration(repo, importing);
     if (!response.ok) {
       const { message, manifestRequired } = await response.json();
       if (manifestRequired) manifestInput.focus();
       throw new Error(message);
     }
+    archiveFile.value = '';
+    archiveUrl.value = '';
     manifestInput.value = '';
+    if (importing && response.status === 200) {
+      const { repositoryPath: destination, manifestRequired } = await response.json();
+      if (manifestRequired) {
+        pickedDirectory = destination;
+        repoInput.value = destination;
+        openMode.checked = true;
+        showMode();
+        formStatus.textContent = 'Archive extraite. Choisis un manifeste JSON pour ouvrir le challenge.';
+        formStatus.hidden = false;
+        manifestInput.focus();
+        return;
+      }
+    }
     configuration.close();
   } catch (error) {
     formError.textContent = (error as Error).message;
@@ -212,8 +280,9 @@ form.addEventListener('submit', async event => {
   } finally {
     applyConfiguration.disabled = false;
     browseRepository.disabled = false;
-    applyConfiguration.textContent = 'Ouvrir le challenge';
+    mode.disabled = false;
     cancelConfiguration.disabled = false;
+    showMode();
   }
 });
 

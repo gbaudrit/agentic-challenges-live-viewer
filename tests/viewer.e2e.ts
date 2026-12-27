@@ -2,9 +2,12 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { createDemo, fixtureGit } from './demo.js';
+import { makeZip } from './zip.js';
 
 let fixture: ReturnType<typeof createDemo>;
 let server: ChildProcess | undefined;
@@ -43,7 +46,7 @@ test.afterEach(async () => {
 test('configure et change le challenge depuis le navigateur, avec un manifeste par défaut ou choisi', async ({ page, request }) => {
   const url = await launch('0', []);
   await page.goto(url);
-  const dialog = page.getByRole('dialog', { name: 'Ouvrir un challenge' });
+  const dialog = page.getByRole('dialog', { name: 'Configurer un challenge' });
   const repository = dialog.getByLabel('Dossier du dépôt Git ou du worktree');
   const browse = dialog.getByRole('button', { name: 'Parcourir…' });
   const submit = dialog.getByRole('button', { name: 'Ouvrir le challenge' });
@@ -95,6 +98,57 @@ test('configure et change le challenge depuis le navigateur, avec un manifeste p
   await expect(page.getByRole('heading', { name: 'Manifeste choisi' })).toBeVisible();
   await expect(page.getByLabel('5 pièces disponibles sur 5')).toBeVisible();
   expect(page.url()).toBe(url + '/');
+});
+
+test('démarre un challenge à partir d’un ZIP local ou d’une URL', async ({ page, request }) => {
+  const url = await launch('0', []);
+  const manifest = JSON.parse(await readFile(fixture.manifest, 'utf8'));
+  const local = await makeZip([
+    { path: 'agentic-challenge.json', text: JSON.stringify({ ...manifest, name: 'Challenge importé' }) },
+    { path: 'ressources/local.txt', text: 'Archive locale' }
+  ]);
+  const remote = await makeZip([{ path: 'ressources/distant.txt', text: 'Archive téléchargée' }]);
+  const downloads = createServer((req, res) => {
+    if (req.url === '/download') res.writeHead(302, { Location: '/challenge.zip' }).end();
+    else res.writeHead(200, { 'Content-Type': 'application/zip' }).end(remote);
+  });
+  await new Promise<void>(resolve => downloads.listen(0, '127.0.0.1', resolve));
+  try {
+    await page.goto(url);
+    const dialog = page.getByRole('dialog', { name: 'Configurer un challenge' });
+    const start = dialog.getByRole('radio', { name: 'Démarrer un nouveau challenge' });
+    const repository = dialog.getByLabel('Dossier du dépôt Git ou du worktree');
+    const submit = dialog.getByRole('button', { name: 'Démarrer le challenge' });
+    const localFile = dialog.getByLabel('Archive ZIP locale');
+    const archiveUrl = dialog.getByLabel('Ou URL de l’archive ZIP');
+
+    expect((await request.post(url + '/configuration/import', {
+      headers: { Origin: 'https://example.invalid' },
+      data: { repo: fixture.repo, url: 'https://example.invalid/challenge.zip' }
+    })).status()).toBe(403);
+    await start.check();
+    await expect(repository).toHaveValue('');
+    await repository.fill(fixture.repo);
+    await localFile.setInputFiles({ name: 'challenge.zip', mimeType: 'application/zip', buffer: local });
+    await submit.click();
+    await expect(page.getByRole('heading', { name: 'Challenge importé' })).toBeVisible();
+    expect(await readFile(join(fixture.repo, 'ressources', 'local.txt'), 'utf8')).toBe('Archive locale');
+
+    await page.getByRole('button', { name: 'Configurer le challenge' }).click();
+    await start.check();
+    await repository.fill(fixture.worktrees.roof);
+    await archiveUrl.fill(`http://127.0.0.1:${(downloads.address() as AddressInfo).port}/download`);
+    await submit.click();
+    await expect(dialog.getByRole('status')).toContainText('Archive extraite');
+    await expect(dialog.getByRole('radio', { name: 'Ouvrir un challenge en cours' })).toBeChecked();
+    expect(await readFile(join(fixture.worktrees.roof, 'ressources', 'distant.txt'), 'utf8')).toBe('Archive téléchargée');
+    await dialog.getByLabel('Manifeste JSON').setInputFiles(fixture.manifest);
+    await dialog.getByRole('button', { name: 'Ouvrir le challenge' }).click();
+    await expect(page.getByRole('heading', { name: 'House Puzzle' })).toBeVisible();
+  } finally {
+    downloads.close();
+    downloads.closeAllConnections();
+  }
 });
 
 test('superpose les pièces et rafraîchit indépendamment les couches, y compris après reconnexion', async ({ page }) => {

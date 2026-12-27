@@ -33,11 +33,14 @@ function isRef(value: string): boolean {
     value.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'));
 }
 
+export function isPortablePathSegment(part: string): boolean {
+  return Boolean(part) && !/[\\:<>"|?*~\u0000-\u001f\u007f]|[. ]$/u.test(part) &&
+    !/^(?:\.git|con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu.test(part);
+}
+
 export function piecePath(value: string): string[] {
   const segments = value.split('/');
-  if (!/\.svg$/i.test(value) ||
-      segments.some(part => !part || /[\\:<>"|?*~\u0000-\u001f\u007f]|[. ]$/u.test(part) ||
-        /^(?:\.git|con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu.test(part))) {
+  if (!/\.svg$/i.test(value) || !segments.every(isPortablePathSegment)) {
     throw new Error('Le chemin doit être un fichier SVG relatif, avec des segments portables.');
   }
   return segments;

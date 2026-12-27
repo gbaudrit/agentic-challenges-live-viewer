@@ -1,11 +1,9 @@
 import { constants } from 'node:fs';
 import { lstat, open, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { MAX_CONFIGURATION_BYTES } from '../shared/model.js';
+import { DEFAULT_MANIFEST_NAME, MAX_CONFIGURATION_BYTES } from '../shared/model.js';
 import { connectGit } from './git.js';
 import { parseManifest } from './manifest.js';
-
-const defaultName = 'agentic-challenge.json';
 
 export class DefaultManifestError extends Error {}
 
@@ -53,12 +51,13 @@ export async function selectManifest(git: Git, selection: ManifestSelection = {}
     return decodeManifest(await readFile(resolve(selection.manifestPath), 'utf8'));
   }
   try {
-    return decodeManifest(await readDefault(join(await git.selectedRoot(), defaultName)));
+    const root = await git.worktreeRoot() ?? git.repositoryPath;
+    return decodeManifest(await readDefault(join(root, DEFAULT_MANIFEST_NAME)));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      throw new DefaultManifestError(`Aucun ${defaultName} à la racine du dépôt ou worktree choisi.`);
+      throw new DefaultManifestError(`Aucun ${DEFAULT_MANIFEST_NAME} à la racine du dépôt ou worktree choisi.`);
     }
-    throw new DefaultManifestError(`Impossible d’utiliser ${defaultName}. ${(error as Error).message}`);
+    throw new DefaultManifestError(`Impossible d’utiliser ${DEFAULT_MANIFEST_NAME}. ${(error as Error).message}`);
   }
 }
 

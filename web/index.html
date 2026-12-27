@@ -89,15 +89,30 @@
     </main>
     <dialog id="configuration" aria-labelledby="configuration-title">
       <form id="configuration-form">
-        <h1 id="configuration-title">Ouvrir un challenge</h1>
+        <h1 id="configuration-title">Configurer un challenge</h1>
+        <fieldset id="challenge-mode" class="challenge-mode">
+          <legend>Mode</legend>
+          <label><input id="mode-open" type="radio" name="challenge-mode" checked> Ouvrir un challenge en cours</label>
+          <label><input id="mode-start" type="radio" name="challenge-mode"> Démarrer un nouveau challenge</label>
+        </fieldset>
         <label for="repository">Dossier du dépôt Git ou du worktree</label>
         <div class="repository-field">
           <input id="repository" type="text" value="." required spellcheck="false" autocomplete="off">
           <button id="browse-repository" class="fullscreen" type="button">Parcourir…</button>
         </div>
-        <label for="manifest-file">Manifeste JSON</label>
-        <input id="manifest-file" type="file" accept=".json,application/json" aria-describedby="manifest-help">
-        <p id="manifest-help">Sans fichier choisi, le Viewer utilise <code>agentic-challenge.json</code> à la racine du dossier Git sélectionné.</p>
+        <fieldset id="open-fields" class="configuration-fields">
+          <label for="manifest-file">Manifeste JSON</label>
+          <input id="manifest-file" type="file" accept=".json,application/json" aria-describedby="manifest-help">
+          <p id="manifest-help">Sans fichier choisi, le Viewer utilise <code>agentic-challenge.json</code> à la racine du dossier Git sélectionné.</p>
+        </fieldset>
+        <fieldset id="start-fields" class="configuration-fields" hidden disabled>
+          <label for="archive-file">Archive ZIP locale</label>
+          <input id="archive-file" type="file" accept=".zip,application/zip" aria-describedby="archive-help">
+          <label for="archive-url">Ou URL de l’archive ZIP</label>
+          <input id="archive-url" type="url" autocomplete="off" spellcheck="false" aria-describedby="archive-help">
+          <p id="archive-help">L’archive est extraite à la racine du dépôt ou worktree choisi. En cas de conflit avec un fichier existant, l’import s’arrête.</p>
+        </fieldset>
+        <p id="configuration-status" role="status" hidden></p>
         <p id="configuration-error" role="alert" hidden></p>
         <div class="configuration-actions">
           <button id="cancel-configuration" class="fullscreen" type="button">Annuler</button>

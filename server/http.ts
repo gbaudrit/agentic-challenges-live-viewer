@@ -3,9 +3,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { MAX_CONFIGURATION_BYTES } from '../shared/model.js';
+import { MAX_ARCHIVE_BYTES, MAX_CONFIGURATION_BYTES } from '../shared/model.js';
 import type { Manifest } from '../shared/model.js';
-import { DefaultManifestError, selectConfiguration } from './configuration.js';
+import { ArchiveTooLarge, importChallengeArchive } from './challenge-archive.js';
+import { DefaultManifestError, selectConfiguration, selectManifest } from './configuration.js';
 import { pickFolder } from './folder-picker.js';
 import { createMonitor } from './monitor.js';
 
@@ -42,7 +43,7 @@ async function prepareScene({ git, manifest }: Configuration): Promise<Scene> {
 
 class ConfigurationTooLarge extends Error {}
 
-async function readSelection(req: IncomingMessage) {
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   if (Number(req.headers['content-length']) > MAX_CONFIGURATION_BYTES) throw new ConfigurationTooLarge();
   const chunks: Buffer[] = [];
   let length = 0;
@@ -51,24 +52,51 @@ async function readSelection(req: IncomingMessage) {
     if (length > MAX_CONFIGURATION_BYTES) throw new ConfigurationTooLarge();
     chunks.push(chunk);
   }
-  let selection: { repo?: unknown; manifestText?: unknown } | null;
+  let contents: unknown;
   try {
-    selection = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    contents = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
     throw new Error('La configuration doit être un objet JSON valide.');
   }
-  if (typeof selection?.repo !== 'string' || !selection.repo.trim() || selection.repo.includes('\0')) {
+  if (!contents || typeof contents !== 'object' || Array.isArray(contents)) {
+    throw new Error('La configuration doit être un objet JSON.');
+  }
+  return contents as Record<string, unknown>;
+}
+
+function repository(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
     throw new Error('Indique le chemin du dépôt ou du worktree.');
   }
-  if (selection.manifestText !== undefined && typeof selection.manifestText !== 'string') {
-    throw new Error('Sélectionne un manifeste JSON.');
+  return value;
+}
+
+async function readImport(req: IncomingMessage, contentType: string | undefined, signal: AbortSignal) {
+  if (contentType === 'application/json') {
+    const selection = await readJson(req);
+    if (typeof selection.url !== 'string' || !selection.url.trim()) {
+      throw new Error('Indique l’URL de l’archive ZIP.');
+    }
+    return importChallengeArchive(repository(selection.repo), { url: selection.url.trim() }, signal);
   }
-  return { repo: selection.repo, manifestText: selection.manifestText };
+  if (Number(req.headers['content-length']) > MAX_ARCHIVE_BYTES) throw new ArchiveTooLarge();
+  const header = req.headers['x-repository-path'];
+  let path: string;
+  try {
+    path = typeof header === 'string' ? decodeURIComponent(header) : '';
+  } catch {
+    throw new Error('Le chemin du dépôt est invalide.');
+  }
+  const stream = req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>;
+  return importChallengeArchive(repository(path), { stream }, signal);
+}
+
+function json(res: ServerResponse, status: number, data: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(data));
 }
 
 function configurationError(res: ServerResponse, status: number, message: string, manifestRequired = false) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
-    .end(JSON.stringify({ message, manifestRequired }));
+  json(res, status, { message, manifestRequired });
 }
 
 export async function serve(options: {
@@ -95,7 +123,7 @@ export async function serve(options: {
       return;
     }
     const path = req.url;
-    if ((path === '/configuration' || path === '/configuration/browse') && req.method === 'POST') {
+    if ((path === '/configuration' || path === '/configuration/browse' || path === '/configuration/import') && req.method === 'POST') {
       if (req.headers.origin !== `http://${host}`) {
         configurationError(res, 403, 'Cette configuration doit être envoyée depuis le Viewer.');
         return;
@@ -112,8 +140,7 @@ export async function serve(options: {
           const directory = await pickFolder(scene?.repositoryPath ?? options.initialPrompt?.repo ?? '.', abort.signal);
           if (res.destroyed) return;
           if (directory) {
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-              .end(JSON.stringify({ directory }));
+            json(res, 200, { directory });
           } else {
             res.writeHead(204).end();
           }
@@ -124,8 +151,11 @@ export async function serve(options: {
         }
         return;
       }
-      if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
-        configurationError(res, 415, 'La configuration doit être envoyée en JSON.');
+      const importing = path === '/configuration/import';
+      const contentType = req.headers['content-type']?.split(';')[0];
+      if (contentType !== 'application/json' && !(importing && contentType === 'application/zip')) {
+        configurationError(res, 415, importing ? 'Choisis une archive ZIP ou indique son URL.' :
+          'La configuration doit être envoyée en JSON.');
         return;
       }
       if (configuring) {
@@ -133,17 +163,38 @@ export async function serve(options: {
         return;
       }
       configuring = true;
+      const abort = new AbortController();
+      res.once('close', () => abort.abort());
       try {
-        const selection = await readSelection(req);
-        const next = await prepareScene(await selectConfiguration(selection));
-        if (stopped) return;
+        let next: Scene;
+        if (importing) {
+          const { git, destination } = await readImport(req, contentType, abort.signal);
+          try {
+            next = await prepareScene({ git, manifest: await selectManifest(git) });
+          } catch (error) {
+            if (!(error instanceof DefaultManifestError)) throw error;
+            if (!res.destroyed) json(res, 200, { repositoryPath: destination, manifestRequired: true });
+            return;
+          }
+        } else {
+          const selection = await readJson(req);
+          if (selection.manifestText !== undefined && typeof selection.manifestText !== 'string') {
+            throw new Error('Sélectionne un manifeste JSON.');
+          }
+          next = await prepareScene(await selectConfiguration({
+            repo: repository(selection.repo), manifestText: selection.manifestText
+          }));
+        }
+        if (stopped || res.destroyed) return;
         scene = next;
         broadcast(snapshot(next));
         res.writeHead(204).end();
       } catch (error) {
         req.resume();
-        if (error instanceof ConfigurationTooLarge) {
-          configurationError(res, 413, 'La configuration est trop volumineuse.');
+        if (res.destroyed) return;
+        if (error instanceof ConfigurationTooLarge || error instanceof ArchiveTooLarge) {
+          configurationError(res, 413, error instanceof ArchiveTooLarge ? error.message :
+            'La configuration est trop volumineuse.');
         } else {
           configurationError(res, 422, (error as Error).message, error instanceof DefaultManifestError);
         }

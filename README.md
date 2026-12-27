@@ -27,17 +27,22 @@ npm run demo
 
 Un autre port peut être choisi avec `--port 4180`. Sous PowerShell, utiliser `npm.cmd` si l’exécution des scripts PowerShell est désactivée.
 
-## Observer un dépôt existant
+## Démarrer ou ouvrir un challenge
 
 ```sh
 npm start
 ```
 
-Ouvrir l’adresse affichée, puis utiliser **Parcourir…** dans **Ouvrir un challenge** pour sélectionner le checkout principal ou un worktree. Le Viewer cherche `agentic-challenge.json` à la racine du worktree sélectionné. Si le fichier est absent ou invalide, choisir un manifeste JSON dans la boîte de dialogue. Le fichier peut se trouver dans un dossier externe au dépôt.
+Ouvrir l’adresse affichée, choisir un mode et utiliser **Parcourir…** pour sélectionner le checkout principal ou un worktree.
+
+- **Démarrer un nouveau challenge** importe un ZIP local ou téléchargé depuis une URL HTTP(S). L’archive est extraite à la racine du worktree sélectionné. Si elle contient un seul dossier de premier niveau avec `agentic-challenge.json`, le contenu de ce dossier est placé directement à la racine. Le Viewer ouvre automatiquement un manifeste valide. Si aucun manifeste utilisable n’est disponible, il propose de choisir un JSON après l’extraction.
+- **Ouvrir un challenge en cours** observe le dépôt en lecture seule. Le Viewer cherche `agentic-challenge.json` à la racine du worktree. Si le fichier est absent ou invalide, choisir un manifeste JSON, éventuellement externe au dépôt.
+
+L’import ZIP vérifie les chemins, les collisions et l’intégrité des fichiers avant l’installation. Une collision avec un fichier existant interrompt l’import sans l’écraser. Les limites sont de 256 Mio pour le ZIP et de 2 Gio après extraction. Cette opération ajoute des fichiers dans le worktree choisi. Les commits et les références Git restent gérés par le workflow du projet.
 
 Le sélecteur s’ouvre sur le bureau où tourne le serveur. Il utilise le dialogue de Windows ou, sous Linux, Zenity ou KDialog dans une session graphique. La saisie du chemin reste possible dans le champ.
 
-Le bouton **Configurer le challenge** permet de choisir un autre dépôt ou manifeste pendant que le serveur tourne. Les chemins relatifs sont résolus depuis le dossier de lancement du Viewer.
+Le bouton **Configurer le challenge** permet de revenir à ces deux modes pendant que le serveur tourne. Les chemins relatifs sont résolus depuis le dossier de lancement du Viewer.
 
 ### Options en ligne de commande
 
