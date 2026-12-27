@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = await mkdtemp(join(tmpdir(), 'kis-house-puzzle-'));
+const root = await mkdtemp(join(tmpdir(), 'agentic-house-puzzle-'));
 const repo = join(root, 'repository');
 const manifest = fileURLToPath(new URL('./house-puzzle.json', import.meta.url));
 const env = Object.fromEntries(Object.entries(process.env)

@@ -84,7 +84,7 @@ it('valide le SVG et isole les références locales au document', () => {
 });
 
 it('borne les lectures aux fichiers ordinaires du worktree', async () => {
-  const fixture = await realpath(await mkdtemp(join(tmpdir(), 'kis-viewer-path-')));
+  const fixture = await realpath(await mkdtemp(join(tmpdir(), 'agentic-viewer-path-')));
   try {
     const root = join(fixture, 'worktree');
     const outside = join(fixture, 'outside');

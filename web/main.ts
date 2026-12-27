@@ -122,7 +122,7 @@ events.addEventListener('snapshot', event => {
   const key = JSON.stringify([initial.name, initial.viewBox, initial.integrationRef, initial.pieces]);
   if (key !== definition) {
     definition = key;
-    document.title = `${initial.name} · KIS Agentic Live Viewer`;
+    document.title = `${initial.name} · Agentic Challenges Live Viewer`;
     element('#challenge-name').textContent = initial.name;
     element('#integration-ref').textContent = initial.integrationRef;
     element('#integration-ref').title = initial.integrationRef;

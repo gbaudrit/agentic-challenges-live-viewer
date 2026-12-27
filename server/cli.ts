@@ -31,7 +31,7 @@ async function main() {
     manifest, monitor: createMonitor(git, manifest), port,
     webRoot: fileURLToPath(new URL('../web/', import.meta.url))
   });
-  console.log(`KIS Agentic Live Viewer · ${viewer.url}`);
+  console.log(`Agentic Challenges Live Viewer · ${viewer.url}`);
   process.once('SIGINT', () => viewer.close());
   process.once('SIGTERM', () => viewer.close());
 }

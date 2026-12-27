@@ -53,6 +53,8 @@ test('superpose les pièces et rafraîchit indépendamment les couches, y compri
   const roofRow = live.locator('li[data-piece="roof"]');
 
   await expect(page.getByRole('heading', { name: 'House Puzzle' })).toBeVisible();
+  await expect(page).toHaveTitle('House Puzzle · Agentic Challenges Live Viewer');
+  await expect(page.getByRole('link', { name: 'Agentic Challenges Live Viewer' })).toBeVisible();
   await expect(live.getByLabel('5 pièces disponibles sur 5')).toBeVisible();
   await expect(integrated.getByLabel('3 pièces intégrées sur 5')).toBeVisible();
   await expect(page.locator('#revision')).toHaveAttribute('title', /^[a-f0-9]{40,64}$/);

@@ -1,4 +1,4 @@
-# KIS Agentic Live Viewer
+# Agentic Challenges Live Viewer
 
 Un visualiseur local pour suivre la composition d’une figure SVG pendant que des agents travaillent dans des worktrees Git.
 
